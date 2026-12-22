@@ -1,5 +1,5 @@
 import Page from "@/app/[connection]/page";
 
-export default async function Home() {
-    return <Page params={{ connection: "" }}/>
+export default function Home() {
+    return <Page params={Promise.resolve({ connection: "" })}/>
 }

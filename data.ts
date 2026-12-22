@@ -1,4 +1,19 @@
-export const MOD_DATA = [
+type ModRelease = {
+    version: number;
+    summary: string;
+    is_critical: boolean;
+    minecraft_versions: string;
+    nullable_dependencies: string[] | null;
+    markdown: string;
+}
+type UpdaterRelease = {
+    version: number;
+    created_at: string;
+    summary: string;
+    generic_patchnotes: string[];
+}
+// newest release first; the tuple types guarantee there is always at least one
+export const MOD_DATA: [ModRelease, ...ModRelease[]] = [
     {
         "version": 0.9,
         "summary": "init",
@@ -30,7 +45,7 @@ export const MOD_DATA = [
 | [fabric api](https://modrinth.com/mod/fabric-api) |`
     }
 ]
-export const UPDATER_DATA = [
+export const UPDATER_DATA: [UpdaterRelease, ...UpdaterRelease[]] = [
     {
         version: 0.9,
         created_at: "2025-08-22 21:59:47.331566+00",

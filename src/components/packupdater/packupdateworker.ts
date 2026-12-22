@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import {PackUpdateWorkerRequest, PackUpdateWorkerResponse} from './types';
+import type {PackUpdateWorkerRequest, PackUpdateWorkerResponse, UpdatedPack} from './types';
 
 const OLD_ITEMS_PATH = "assets/minecraft/textures/items/"
 const NEW_ITEMS_PATH = "assets/minecraft/textures/item/"
@@ -163,16 +163,28 @@ const diamondToolsMap = Object.freeze({
     [NEW_ITEMS_PATH + "diamond_pickaxe.png"]: NEW_ITEMS_PATH + "netherite_pickaxe.png",
 })
 const NEW_HUD_SPRITES_PATH = "assets/minecraft/textures/gui/sprites/hud/"
+const NEW_CROSSHAIR_PATH = NEW_HUD_SPRITES_PATH + "crosshair.png"
 const NEW_WIDGET_SPRITES_PATH = "assets/minecraft/textures/gui/sprites/widget/"
 
 const INVENTORY_PATH = "assets/minecraft/textures/gui/container/inventory.png"
 
 self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
-    const data = e.data
+    const {uuid} = e.data
+    let response: PackUpdateWorkerResponse
+    try {
+        response = {status: "success", ...await updatePack(e.data)}
+    } catch (error) { // rejections in here never reach the page's worker.onerror, so report them explicitly
+        response = {status: "error", message: error instanceof Error ? error.message : String(error), uuid}
+    }
+    self.postMessage(response)
+}
+
+async function updatePack(data: PackUpdateWorkerRequest): Promise<UpdatedPack> {
     const formData = data.formData
-    const updatedPack = await (formData["1.8Assets"]
+    const legacyAssetsBlob = formData["1.8Assets"]
+    const updatedPack = await (legacyAssetsBlob
         ? (async () => {
-            const [pack, legacyAssets] = await Promise.all([new JSZip().loadAsync(data.pack), new JSZip().loadAsync(formData["1.8Assets"]!)]);
+            const [pack, legacyAssets] = await Promise.all([new JSZip().loadAsync(data.pack), new JSZip().loadAsync(legacyAssetsBlob)]);
             await Promise.all(Object.entries(pack.files).map(async ([name, file]) => {
                 if (file.dir)
                     legacyAssets.folder(name)
@@ -213,7 +225,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                             return handleSpriteIteration(futureSprites, y, x, updatedPack, NEW_HUD_SPRITES_PATH + newName + ".png")
                         }
 
-                        const blankBlinkingHeartBlobIfEnabled = formData.isBlinkingHeartSpriteRemoved !== null
+                        const blankBlinkingHeartBlobIfEnabled = formData.isBlinkingHeartSpriteRemoved
                             ? (async () => {
                                 const canvas = new OffscreenCanvas(spriteSize, spriteSize);
                                 const context1 = canvas.getContext('2d');
@@ -221,6 +233,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                                     context1.clearRect(0, 0, 1, 1);
                                     return canvas.convertToBlob({type: "image/png"})
                                 }
+                                return null
                             })()
                             : null
 
@@ -238,11 +251,11 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                                 updatedPack.file(getHeartNewPath(newFilename), blob)
                         }
 
-                        const isWitherHeartRecolored = formData.isWitherHeartSpriteRecolored !== null
+                        const isWitherHeartRecolored = formData.isWitherHeartSpriteRecolored
 
                         async function handleWitherHeart(y: number, x: number, newName: string) {
                             if (isWitherHeartRecolored) {
-                                const blob = await futureSprites[y][x]
+                                const blob = await futureSprites[y]?.[x]
                                 if (blob) {
                                     const sprite = await createImageBitmap(blob)
                                     const canvas = new OffscreenCanvas(spriteSize, spriteSize)
@@ -258,7 +271,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                         }
 
                         await Promise.all([
-                            handleSpriteTarget(15, resolutionFactor, 15, spriteSheet, 0, 0, updatedPack, NEW_HUD_SPRITES_PATH + "crosshair.png"),
+                            handleSpriteTarget(15, resolutionFactor, 15, spriteSheet, 0, 0, updatedPack, NEW_CROSSHAIR_PATH),
                             handleSpriteTarget(182, resolutionFactor, 5, spriteSheet, 0, 64, updatedPack, NEW_HUD_SPRITES_PATH + "experience_bar_background.png"),
                             handleSpriteTarget(182, resolutionFactor, 5, spriteSheet, 0, 69, updatedPack, NEW_HUD_SPRITES_PATH + "experience_bar_progress.png"),
                             handleSpriteTarget(182, resolutionFactor, 5, spriteSheet, 0, 74, updatedPack, NEW_HUD_SPRITES_PATH + "jump_bar_cooldown.png"),
@@ -395,11 +408,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                             handle(1, 6, "splash_3"),
                             handle(2, 0, "bubble"),
 
-                            async () => {
-                                const fishingHook = await sprites[2][1]
-                                if (fishingHook)
-                                    updatedPack.file("assets/minecraft/textures/entity/fishing_hook.png", fishingHook)
-                            },
+                            handleSpriteIteration(sprites, 2, 1, updatedPack, "assets/minecraft/textures/entity/fishing_hook.png"),
 
                             handle(3, 0, "flame"),
                             handle(3, 1, "lava"),
@@ -467,18 +476,16 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                 }
                 case INVENTORY_PATH: {
                     const blob = await file.async("blob")
-                    if (blob) {
-                        const sprite = await createImageBitmap(blob)
-                        const canvas = new OffscreenCanvas(sprite.width, sprite.height);
-                        const context = canvas.getContext("2d");
-                        if (context) {
-                            context.drawImage(sprite, 0, 0);
-                            const resolutionFactor = canvas.width / 256
-                            context.clearRect(87 * resolutionFactor, 25 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor);
-                            context.drawImage(sprite, 87 * resolutionFactor, 25 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor, 97 * resolutionFactor, 17 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor)
-                            context.drawImage(canvas, 97 * resolutionFactor, 17 * resolutionFactor, 18 * resolutionFactor, 18 * resolutionFactor, 76 * resolutionFactor, 61 * resolutionFactor, 18 * resolutionFactor, 18 * resolutionFactor)
-                            updatedPack.file(INVENTORY_PATH, await canvas.convertToBlob({type: "image/png"}))
-                        }
+                    const sprite = await createImageBitmap(blob)
+                    const canvas = new OffscreenCanvas(sprite.width, sprite.height);
+                    const context = canvas.getContext("2d");
+                    if (context) {
+                        context.drawImage(sprite, 0, 0);
+                        const resolutionFactor = canvas.width / 256
+                        context.clearRect(87 * resolutionFactor, 25 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor);
+                        context.drawImage(sprite, 87 * resolutionFactor, 25 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor, 97 * resolutionFactor, 17 * resolutionFactor, 74 * resolutionFactor, 36 * resolutionFactor)
+                        context.drawImage(canvas, 97 * resolutionFactor, 17 * resolutionFactor, 18 * resolutionFactor, 18 * resolutionFactor, 76 * resolutionFactor, 61 * resolutionFactor, 18 * resolutionFactor, 18 * resolutionFactor)
+                        updatedPack.file(INVENTORY_PATH, await canvas.convertToBlob({type: "image/png"}))
                     }
                     break
                 }
@@ -504,7 +511,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                         updatedPack.file(oldFilename, (await file.async("string"))
                             .replace(/,\s*]/g, ']') // trailing commas in arrays -> TODO ?
                             .replace(/,\s*}/g, '}')); // trailing commas in objects -> TODO ?)
-                        file = updatedPack.file(oldFilename)!;
+                        file = updatedPack.file(oldFilename) ?? file;
                     }
                     const tempFilename = oldFilename.replace(".mcmeta", "") // TODO -> this persisting is confusing, this shouldn't be used after this line
                     const newFilename = (replacements[tempFilename] || tempFilename)
@@ -541,7 +548,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                                 content = await handleTransparentPixels(content, 16) // TODO -> configurable
                             switch (newFilename) {
                                 case NEW_POTION_PATH: { // TODO -> this is specific to 1.7
-                                    updatedPack.file(NEW_ITEMS_PATH + "glass_bottle", content)
+                                    updatedPack.file(NEW_ITEMS_PATH + "glass_bottle.png", content)
                                     break
                                 }
                                 // case NEW_GLINT_PATH + ".mcmeta": {
@@ -554,23 +561,21 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                                         async function handleNetherite(filename: string) {
                                             const blob = await file.async("blob")
                                             if (!flag) {
-                                                if (blob) {
-                                                    const sprite = await createImageBitmap(blob)
-                                                    const canvas = new OffscreenCanvas(sprite.width, sprite.height);
-                                                    const context = canvas.getContext("2d");
-                                                    if (context) {
-                                                        context.filter = "grayscale(100%)"
-                                                        context.drawImage(sprite, 0, 0)
-                                                        context.filter = "none"
+                                                const sprite = await createImageBitmap(blob)
+                                                const canvas = new OffscreenCanvas(sprite.width, sprite.height);
+                                                const context = canvas.getContext("2d");
+                                                if (context) {
+                                                    context.filter = "grayscale(100%)"
+                                                    context.drawImage(sprite, 0, 0)
+                                                    context.filter = "none"
 
-                                                        context.globalCompositeOperation = formNetheriteEffect
-                                                        context.fillStyle = "rgba(74, 41, 64, 1.00)";
-                                                        context.fillRect(0, 0, canvas.width, canvas.height);
+                                                    context.globalCompositeOperation = formNetheriteEffect
+                                                    context.fillStyle = "rgba(74, 41, 64, 1.00)";
+                                                    context.fillRect(0, 0, canvas.width, canvas.height);
 
-                                                        context.globalCompositeOperation = "destination-in"; // this is bringing each pixel's opacity back to source level, reliant on the fill bringing it to 100%
-                                                        context.drawImage(sprite, 0, 0);
-                                                        updatedPack.file(filename, await canvas.convertToBlob({type: "image/png"}))
-                                                    }
+                                                    context.globalCompositeOperation = "destination-in"; // this is bringing each pixel's opacity back to source level, reliant on the fill bringing it to 100%
+                                                    context.drawImage(sprite, 0, 0);
+                                                    updatedPack.file(filename, await canvas.convertToBlob({type: "image/png"}))
                                                 }
                                             }
                                             else
@@ -631,7 +636,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
             }))
     }
     const packName = data.pack.name;
-    self.postMessage({
+    return {
         updatedPack: await updatedPack.generateAsync({type: "blob"}),
         updatedPackName: (formData.packNameWatermark
             ?
@@ -640,7 +645,7 @@ self.onmessage = async (e: MessageEvent<PackUpdateWorkerRequest>) => {
                 : packName) + " " + formData.packNameWatermark + ".zip"
             : packName),
         uuid: data.uuid
-    } as PackUpdateWorkerResponse);
+    };
 }
 
 async function handleSpriteTarget(width: number, resolutionFactor: number, height: number, spriteSheet: ImageBitmap, x: number, y: number, updatedPack: JSZip, filename: string) {
@@ -649,10 +654,9 @@ async function handleSpriteTarget(width: number, resolutionFactor: number, heigh
     if (context) {
         context.drawImage(spriteSheet, x * resolutionFactor, y * resolutionFactor, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
         const hotbar = await canvas.convertToBlob({type: "image/png"})
-        if (hotbar)
-            updatedPack.file(filename, filename === "crosshair.png"
-                ? await handleTransparentPixels(hotbar, 225)
-                : hotbar)
+        updatedPack.file(filename, filename === NEW_CROSSHAIR_PATH
+            ? await handleTransparentPixels(hotbar, 225)
+            : hotbar)
     }
 }
 
@@ -660,19 +664,20 @@ function getSpriteTargetBlobPromises(spriteSheet: ImageBitmap, spriteSize: numbe
     // TODO -> stream this (?)
     const sprites: (Promise<Blob | null>)[][] = [];
     for (let row = 0; row < spriteSheet.height / spriteSize; row++) {
-        sprites[row] = [];
+        const rowSprites: Promise<Blob | null>[] = [];
+        sprites[row] = rowSprites;
         for (let col = 0; col < spriteSheet.width / spriteSize; col++) {
             context.clearRect(0, 0, spriteSize, spriteSize);
             context.drawImage(spriteSheet, col * spriteSize, row * spriteSize, spriteSize, spriteSize, 0, 0, spriteSize, spriteSize);
 
-            sprites[row][col] = canvas.convertToBlob({type: "image/png"})
+            rowSprites[col] = canvas.convertToBlob({type: "image/png"})
         }
     }
     return sprites
 }
 
 async function handleSpriteIteration(futureSprites: (Promise<Blob | null>)[][], y: number, x: number, updatedPack: JSZip, newFilename: string) {
-    const sprite = await futureSprites[y][x]
+    const sprite = await futureSprites[y]?.[x]
     if (sprite)
         updatedPack.file(newFilename, sprite) // TODO configurable
 }
@@ -688,7 +693,7 @@ async function handleTransparentPixels(content: Blob, threshold: number) {
         const data = imageData.data;
 
         for (let i = 3; i < data.length; i += 4)
-            data[i] = data[i] < threshold
+            data[i] = (data[i] ?? 0) < threshold
                 ? 0
                 : 255;
         context.putImageData(imageData, 0, 0);
