@@ -7,19 +7,11 @@ import remarkGfm from 'remark-gfm';
 import {MOD_DATA, UPDATER_DATA} from "../../../data";
 
 export const revalidate = 302400 // supabase inactivity timeout
-export default async function Page({ params }: { params: {connection: string} }) {
+export default async function Page({ params }: { params: Promise<{connection: string}> }) {
     const modData0 = MOD_DATA[0]
-    fetch('https://api.modrinth.com/v2/project/fabric-pvp-utils', { // TODO
-        method: 'PATCH',
-        headers: {
-            'Authorization': `Bearer ${process.env.MODRINTH_API_TOKEN}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ body: modData0.markdown }),
-    })
     const updaterData0 = UPDATER_DATA[0]
 
-    const connection = (await params).connection // ?
+    const connection = (await params).connection
     return (
         <div style={{
             backgroundImage: "url('/vignette.png')",
@@ -28,6 +20,7 @@ export default async function Page({ params }: { params: {connection: string} })
         }}>
             <main
                 style={{
+                    // eslint-disable-next-line react-hooks/purity -- server component, never re-rendered on the client
                     backgroundImage: Math.random() < .5
                         ? "url('/fire_layer_0.png')"
                         : "url('/fire_layer_1.png')",

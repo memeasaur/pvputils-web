@@ -1,4 +1,4 @@
-import {UUID} from "node:crypto";
+import type {UUID} from "node:crypto";
 
 export type PackUpdateWorkerFormData = {
     blendMode: "multiply" | "overlay";
@@ -23,8 +23,11 @@ export type PackUpdateWorkerRequest = {
     formData: PackUpdateWorkerFormData
     uuid: UUID;
 };
-export type PackUpdateWorkerResponse = {
+export type UpdatedPack = {
     updatedPack: Blob;
     updatedPackName: string;
     uuid: UUID;
 };
+export type PackUpdateWorkerResponse =
+    | ({ status: "success" } & UpdatedPack)
+    | { status: "error"; message: string; uuid: UUID };
